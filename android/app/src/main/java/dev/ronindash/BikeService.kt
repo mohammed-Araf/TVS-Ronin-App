@@ -154,7 +154,7 @@ class BikeService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
 
     override fun onDestroy() {
-        stopping = true
+        stopping = true; stopReplay()
         h.removeCallbacksAndMessages(null)
         val s = Bike.state.value
         if (::trips.isInitialized) trips.park(s)
@@ -193,7 +193,7 @@ class BikeService : Service() {
     }
 
     private fun connect(auto: Boolean) {
-        if (stopping) return
+        if (stopping || replaying) return
         val adapter = getSystemService(BluetoothManager::class.java).adapter
         if (adapter == null || !adapter.isEnabled) { setConn(Phase.PROBLEM, "Bluetooth is off"); retryLater(); return }
         val mac = prefs.mac ?: try {
@@ -393,7 +393,51 @@ class BikeService : Service() {
         send("status", Protocol.status(Bike.missedCalls.value, Bike.unreadMessages.value, va, 4, batt, os))
     }
 
-    // ================================================================= frames from the bike
+    // ================================================================= bench replay (debug builds, DebugReceiver)
+
+    @Volatile private var replaying = false
+    private var replayThread: Thread? = null
+
+    /**
+     * Feed a recorded ride (a frames_*.csv: time,dir,handle,raw,…) into [onFrame] at its own pace, as if the bike were
+     * connected: every screen then shows exactly what it does on a real ride. from/to = seconds into the file.
+     */
+    fun replay(path: String, from: Double, to: Double) = h.post {
+        stopReplay()
+        closeGatt()
+        replaying = true; ready = true
+        setConn(Phase.LIVE, "Connected to ${prefs.bikeName.ifBlank { "bike" }}")
+        Bike.log("[replay] $path from ${from}s to ${to}s")
+        replayThread = Thread {
+            try {
+                val tod = { t: String -> t.split(':').let { it[0].toInt() * 3600 + it[1].toInt() * 60 + it[2].toDouble() } }
+                var t0 = -1.0; val start = SystemClock.elapsedRealtime()
+                java.io.File(path).bufferedReader().useLines { lines ->
+                    for (line in lines.drop(1)) {
+                        if (!replaying) break
+                        val c = line.split(',')
+                        if (c.size < 4) continue
+                        val t = tod(c[0]); if (t0 < 0) t0 = t
+                        val at = t - t0
+                        if (c[1] != "RX" || at < from) continue
+                        if (at > to) break
+                        val wait = ((at - from) * 1000).toLong() - (SystemClock.elapsedRealtime() - start)
+                        if (wait > 0) Thread.sleep(wait)
+                        val raw = Protocol.fromHex(c[3]) ?: continue
+                        h.post { if (replaying) onFrame(raw) }
+                    }
+                }
+                Bike.log("[replay] done")
+            } catch (_: InterruptedException) {
+            } catch (e: Exception) { Bike.log("[replay] failed: ${e.message}") }
+        }.also { it.start() }
+    }
+
+    fun stopReplay() {
+        replaying = false
+        replayThread?.interrupt(); replayThread = null
+    }
+
 
     private var standReadings = 0
     private var lampOnReadings = 0
