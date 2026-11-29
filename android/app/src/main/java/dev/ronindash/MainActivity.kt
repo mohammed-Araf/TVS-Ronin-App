@@ -237,6 +237,8 @@ fun App(startTab: Int) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val prefs = remember { Prefs(ctx) }
     var tab by rememberSaveable { mutableIntStateOf(startTab) }
+    // Only the dashboard (Ride) is a top screen: Back from Trips / Test & log / Settings comes home; Back on Ride closes the app.
+    androidx.activity.compose.BackHandler(enabled = tab != 0) { tab = 0 }
     val mode by Bike.mode.collectAsState()
     val resume by Bike.resumeTick.collectAsState()
     var revealUntil by remember { mutableLongStateOf(0L) }

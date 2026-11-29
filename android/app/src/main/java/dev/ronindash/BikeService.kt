@@ -330,6 +330,7 @@ class BikeService : Service() {
         }
         sendStatus()
         if (callState == TelephonyManager.EXTRA_STATE_RINGING) callerName?.let { send("caller", Protocol.caller(it)) }
+        else Calls.voip.value?.takeIf { it.kind == Calls.Kind.RINGING }?.let { send("caller", Protocol.caller(Protocol.clean(it.name))) }
         lastNavSent = 0; lastNavKey = ""
         Bike.nav.value?.let { onNav(it) }
     }
@@ -464,19 +465,22 @@ class BikeService : Service() {
         if (Bike.sos.value != null) { crash.cancel("bike button"); sounds.cue(null, "Okay. Cancelled", emergency = true); return }
         Bike.log("[button] code=$code (byte 0x%02X) during call state $callState".format(b))
         // The bike reports a press when you LET GO: no call → a 2–3 s hold = assistant (4). Ringing: tap = reject (2), hold ~2.5 s = answer (1).
+        // Phone calls and WhatsApp calls alike (Calls.kt); Test & log → Calls runs the very same functions.
         when (code) {
-            1 -> if (callState == TelephonyManager.EXTRA_STATE_RINGING) acceptCall()
-            2 -> when (callState) {
-                TelephonyManager.EXTRA_STATE_RINGING -> endCall("reject")
-                TelephonyManager.EXTRA_STATE_OFFHOOK -> endCall("hang up")
+            // hold on the caller pop-up: answer a ringing call; on a call (e.g. the name of someone you're calling on the
+            // cluster's pop-up) the same hold hangs up
+            1 -> if (Calls.ringing(callState)) Calls.answer(this, "I hold") else if (Calls.onCall(callState)) Calls.hangUp(this, "I hold")
+            2 -> when {
+                Calls.ringing(callState) -> Calls.reject(this, "I tap")
+                Calls.onCall(callState) -> Calls.hangUp(this, "I tap")
                 else -> clearDisplay()
             }
             3 -> {} // mode button: the bike handles riding modes itself
             // On a call (yours going out, or answered): the hold is the only press the bike reports with no call pop-up on
             // the cluster, so it hangs up. Outgoing calls never put the bike in call mode (ride 2026-11-27: couldn't hang up).
-            4 -> if (callState == TelephonyManager.EXTRA_STATE_OFFHOOK) endCall("hang up (I hold)")
+            4 -> if (Calls.onCall(callState)) Calls.hangUp(this, "I hold")
             // One action per press: ignore repeats for 10 s so the assistant never keeps popping up.
-            else if (callState == TelephonyManager.EXTRA_STATE_IDLE && System.currentTimeMillis() - lastAssistAt > 10_000) {
+            else if (Calls.idle(callState) && System.currentTimeMillis() - lastAssistAt > 10_000) {
                 lastAssistAt = System.currentTimeMillis()
                 doAction(BtnAction.of(prefs.actIHold), "I hold")
             }
@@ -489,7 +493,7 @@ class BikeService : Service() {
     private fun engineSettled(s: BikeState) = s.engineOn && engineOnAt > 0 &&
         SystemClock.elapsedRealtime() - engineOnAt >= 5000 && (s.rpm == 0 || s.rpm >= 500)
 
-    private fun gesturesAllowed() = callState == TelephonyManager.EXTRA_STATE_IDLE && Bike.sos.value == null
+    private fun gesturesAllowed() = Calls.idle(callState) && Bike.sos.value == null
 
     private val starterPoll = Runnable { pollStarter() }
 
@@ -572,18 +576,6 @@ class BikeService : Service() {
 
     private fun has(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-    private fun acceptCall() {
-        if (!has(Manifest.permission.ANSWER_PHONE_CALLS)) return Bike.log("Can't answer: phone permission missing")
-        getSystemService(TelecomManager::class.java).acceptRingingCall()
-        Bike.log("[call] answered from I button")
-    }
-
-    private fun endCall(what: String) {
-        if (!has(Manifest.permission.ANSWER_PHONE_CALLS)) return Bike.log("Can't $what: phone permission missing")
-        @Suppress("DEPRECATION") val r = getSystemService(TelecomManager::class.java).endCall()
-        Bike.log("[call] $what from I button: $r")
-    }
-
     fun clearDisplay() { h.removeCallbacks(autoClear); send("clear", Protocol.text("")) }
 
     /** Pop-ups we put on the cluster (SMS, service, test text) close by themselves after a few seconds. */
@@ -632,31 +624,68 @@ class BikeService : Service() {
             TelephonyManager.EXTRA_STATE_RINGING -> if (num != null && prefs.calls && callerName == null) {
                 // We read the phone's call state ourselves (the TVS app is ~4.5 s late), so the caller is on the bike at once and a
                 // hold of the I button can answer before an intercom's auto-answer.
-                val who = lookupName(num) ?: num.replace(Regex("^\\+91"), "").filter { it.isDigit() || it == '+' }
+                val who = whoIs(num)
                 callerName = Protocol.clean(who)
                 if (holding()) { held += Alert(true, who); Bike.log("[hold] call from $who at ${Bike.state.value.speed} km/h (rings in the helmet)"); return }
-                // 99 guard: at most 3 caller frames while ringing (the official app sends 11), never once answered.
-                callerSends = 0
-                fun again() {
-                    if (callState != TelephonyManager.EXTRA_STATE_RINGING || callerSends >= 3) return
-                    callerSends++; callerName?.let { send("caller", Protocol.caller(it)) }
-                    h.postDelayed({ again() }, 700)
-                }
-                again()
+                showCaller(who) { callState == TelephonyManager.EXTRA_STATE_RINGING }
             }
             TelephonyManager.EXTRA_STATE_OFFHOOK -> if (prev == TelephonyManager.EXTRA_STATE_RINGING) {
                 // Answered (helmet, phone or bike): close the caller pop-up now, not only when the call ends.
                 callerSends = 3; clearDisplay()
-            } else if (prev == TelephonyManager.EXTRA_STATE_IDLE && prefs.calls && ready) {
-                // A call you made: the bike has no outgoing-call screen, so say so for a moment; hold I to hang up.
+            } else if (prev == TelephonyManager.EXTRA_STATE_IDLE) {
+                // A call you made. Android tells us the number in a second broadcast a moment later (READ_CALL_LOG), so wait
+                // briefly, then put the name on the cluster (its on-call screen); hold or tap I to hang up.
+                outgoingNum = num
                 Bike.log("[call] outgoing call: hold I to hang up")
-                send("calling", Protocol.text("CALLING")); clearLater(4000)
-            }
+                h.removeCallbacks(showOutgoing); h.postDelayed(showOutgoing, 800)
+            } else if (num != null && outgoingNum == null) outgoingNum = num
             TelephonyManager.EXTRA_STATE_IDLE -> {
                 if (prev == TelephonyManager.EXTRA_STATE_RINGING) clearLater(1500) // missed or rejected: close the caller pop-up
-                callerName = null
+                else if (prev == TelephonyManager.EXTRA_STATE_OFFHOOK) clearLater(1000)
+                callerName = null; outgoingNum = null; h.removeCallbacks(showOutgoing)
                 h.postDelayed({ refreshMissed(); sendStatus() }, 1500)
             }
+        }
+    }
+
+    private var outgoingNum: String? = null
+    private val showOutgoing = Runnable {
+        if (callState != TelephonyManager.EXTRA_STATE_OFFHOOK || !prefs.calls || !ready) return@Runnable
+        val who = outgoingNum?.let { whoIs(it) }?.takeIf { it.isNotBlank() } ?: "CALLING"
+        Bike.log("[call] calling $who")
+        showCaller(who) { callState == TelephonyManager.EXTRA_STATE_OFFHOOK }
+    }
+
+    private fun whoIs(num: String) = lookupName(num) ?: num.replace(Regex("^\\+91"), "").filter { it.isDigit() || it == '+' }
+
+    /**
+     * The name on the cluster's call screen. 99 guard: at most 3 frames, 0.7 s apart (the official app sent 5 a second for a
+     * whole 14-minute call on ride 3 and the cluster broke: "99 messages / 50 calls", artifacts, the call screen coming back).
+     */
+    private fun showCaller(who: String, still: () -> Boolean) {
+        val name = Protocol.clean(who)
+        if (name.isEmpty()) return
+        callerSends = 0
+        fun again() {
+            if (!still() || callerSends >= 3) return
+            callerSends++; send("caller", Protocol.caller(name))
+            h.postDelayed({ again() }, 700)
+        }
+        again()
+    }
+
+    /** A WhatsApp call started, changed (answered) or ended: from NotifListener via [Calls]. */
+    fun onVoip(prev: Calls.Voip?, v: Calls.Voip?) = h.post {
+        Bike.log("[call] WhatsApp ${prev?.kind ?: "none"} → ${v?.kind ?: "ended"}" + (v?.name?.let { " ($it)" } ?: ""))
+        if (v == null) { callerSends = 3; clearLater(if (prev?.kind == Calls.Kind.RINGING) 1500 else 1000); h.postDelayed({ sendStatus() }, 1500); return@post }
+        if (!prefs.calls || !ready) return@post
+        when {
+            v.kind == Calls.Kind.RINGING && prev?.kind != Calls.Kind.RINGING -> {
+                if (holding()) { held += Alert(true, v.name); Bike.log("[hold] WhatsApp call from ${v.name}"); return@post }
+                showCaller(v.name) { Calls.voip.value?.kind == Calls.Kind.RINGING }
+            }
+            v.kind == Calls.Kind.ACTIVE && prev?.kind == Calls.Kind.RINGING -> { callerSends = 3; clearDisplay() }   // answered
+            prev == null -> showCaller(v.name) { Calls.voip.value.let { it != null && it.kind != Calls.Kind.RINGING } } // you called
         }
     }
 

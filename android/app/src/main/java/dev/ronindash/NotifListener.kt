@@ -23,7 +23,7 @@ class NotifListener : NotificationListenerService() {
         Bike.log("[notif] notification reader running")
         recount()
         // Navigation already going when we connect: read it now instead of waiting for Maps' next update.
-        try { activeNotifications?.filter { it.packageName == MAPS }?.forEach { onNotificationPosted(it) } } catch (_: Exception) {}
+        try { activeNotifications?.filter { it.packageName == MAPS || Calls.isCallNotification(it) }?.forEach { onNotificationPosted(it) } } catch (_: Exception) {}
     }
 
     override fun onListenerDisconnected() {
@@ -45,6 +45,9 @@ class NotifListener : NotificationListenerService() {
         val title = ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val text = ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val sub = ex.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
+
+        // WhatsApp call (incoming, outgoing or ongoing): a call, not a message.
+        Calls.parse(sbn)?.let { v -> onVoip(v); return }
 
         if (sbn.packageName == MAPS) {
             val isNav = n.category == Notification.CATEGORY_NAVIGATION || (n.flags and Notification.FLAG_ONGOING_EVENT) != 0
@@ -70,8 +73,22 @@ class NotifListener : NotificationListenerService() {
         Bike.service?.onMessage(sender)
     }
 
+    private fun onVoip(v: Calls.Voip) {
+        if (!::prefs.isInitialized) prefs = Prefs(this)
+        if (!prefs.whatsapp) return
+        val prev = Calls.voip.value
+        Calls.voip.value = v
+        if (prev?.kind != v.kind || prev.name != v.name) Bike.service?.onVoip(prev, v) ?: Bike.log("[call] WhatsApp ${v.kind} ${v.name}")
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         lastSeen.remove(sbn.key)
+        if (Calls.voip.value?.key == sbn.key) {
+            val prev = Calls.voip.value
+            Calls.voip.value = null
+            Bike.service?.onVoip(prev, null) ?: Bike.log("[call] WhatsApp call ended")
+            return
+        }
         if (sbn.packageName == MAPS) {
             val n = sbn.notification
             if (n != null && (n.category == Notification.CATEGORY_NAVIGATION || (n.flags and Notification.FLAG_ONGOING_EVENT) != 0)) {
@@ -87,7 +104,7 @@ class NotifListener : NotificationListenerService() {
     /** Unread messages = message notifications still in the shade (clears when the rider reads them). */
     private fun recount() {
         val list = try { activeNotifications } catch (_: Exception) { null } ?: return
-        val msgs = list.filter { isMessageApp(it.packageName) && (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 }
+        val msgs = list.filter { isMessageApp(it.packageName) && (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0 && !Calls.isCallNotification(it) }
             .sortedByDescending { it.postTime }
         Bike.unreadMessages.value = msgs.size
         Bike.unreadFrom.value = msgs.mapNotNull { it.notification.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.takeIf { t -> t.isNotBlank() } }.distinct()

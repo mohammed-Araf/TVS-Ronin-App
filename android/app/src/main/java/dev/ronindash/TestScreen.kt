@@ -98,16 +98,71 @@ fun TestScreen(modifier: Modifier) {
     LaunchedEffect(Unit) { Notes.load(ctx) }
     Column(modifier.fillMaxSize()) {
         androidx.compose.material3.SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-            listOf("Tests", "Cluster", if (notes.isEmpty()) "Issues" else "Issues (${notes.size})").forEachIndexed { i, label ->
+            listOf("Tests", "Cluster", "Calls", if (notes.isEmpty()) "Issues" else "Issues (${notes.size})").forEachIndexed { i, label ->
                 SegmentedButton(pane == i, { pane = i },
-                    androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 3)) { Text(label, maxLines = 1) }
+                    androidx.compose.material3.SegmentedButtonDefaults.itemShape(i, 4)) { Text(label, maxLines = 1) }
             }
         }
         when (pane) {
             0 -> TestsPane(Modifier.weight(1f))
             1 -> ClusterPane(Modifier.weight(1f))
+            2 -> CallsPane(Modifier.weight(1f))
             else -> IssuesPane(Modifier.weight(1f))
         }
+    }
+}
+
+/**
+ * Call buttons that run exactly what the bike's I button runs (Calls.answer / reject / hangUp), for phone and WhatsApp calls,
+ * so answering and hanging up can be checked at home without the bike. Every press and its result go into the log.
+ */
+@Composable
+private fun CallsPane(modifier: Modifier) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val voip by Calls.voip.collectAsState()
+    val listener by Bike.listenerOn.collectAsState()
+    var phone by remember { mutableStateOf(Calls.phoneState(ctx)) }
+    var result by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { while (true) { phone = Calls.phoneState(ctx); kotlinx.coroutines.delay(400) } }
+    val phoneTxt = when (phone) {
+        android.telephony.TelephonyManager.EXTRA_STATE_RINGING -> "ringing"
+        android.telephony.TelephonyManager.EXTRA_STATE_OFFHOOK -> "on a call"
+        else -> "no call"
+    }
+    val waTxt = voip?.let { v ->
+        when (v.kind) { Calls.Kind.RINGING -> "ringing"; Calls.Kind.OUTGOING -> "calling"; Calls.Kind.ACTIVE -> "on a call" } +
+            (if (v.name.isNotBlank()) " · ${v.name}" else "")
+    } ?: "no call"
+    androidx.compose.foundation.lazy.LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Spacer(Modifier.heightIn(min = 6.dp)) }
+        item {
+            Text("Ask someone to call you, on the phone or on WhatsApp, or call them. These buttons run exactly what the I button " +
+                "on the bike runs, so if they work here, the button works on the bike. No bike needed.",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        item {
+            Panel {
+                Text("Phone: $phoneTxt", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("WhatsApp: $waTxt", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (!listener) Text("Notification access is off, so WhatsApp calls can't be seen. Turn it on in Settings.",
+                    color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        item {
+            Button(onClick = { result = Calls.answer(ctx, "test button Answer") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Answer  (= hold I while it rings)") }
+        }
+        item {
+            OutlinedButton(onClick = { result = Calls.reject(ctx, "test button Reject") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Reject  (= tap I while it rings)") }
+        }
+        item {
+            OutlinedButton(onClick = { result = Calls.hangUp(ctx, "test button Hang up") },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Hang up  (= hold I on a call)") }
+        }
+        result?.let { r -> item { Text("Result: $r", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary) } }
+        item { Spacer(Modifier.heightIn(min = 16.dp)) }
     }
 }
 
