@@ -14,7 +14,12 @@ turn the key, and is built to need no attention while you ride.
 </p>
 <p align="center"><sub>Opening · Dashboard · Riding · Fast mode · Trips · Trip map. Screens from the design mock-up, demo ride Hebbal → Nandi Hills.</sub></p>
 
-<p align="center"><b><a href="https://github.com/mohammed-Araf/TVS-Ronin-App/releases/latest">⬇ Download the APK</a></b> · Android 12 or newer · <a href="https://t.me/RoninDashApp">Telegram group</a></p>
+<p align="center">
+  <a href="https://github.com/mohammed-Araf/TVS-Ronin-App/releases/latest"><img src="https://img.shields.io/github/v/release/mohammed-Araf/TVS-Ronin-App?label=Download%20APK&logo=android" alt="Download the APK"></a>
+  <a href="https://t.me/RoninDashApp"><img src="https://img.shields.io/badge/Telegram-join%20the%20riders-26A5E4?logo=telegram&logoColor=white" alt="Telegram group"></a>
+  <img src="https://img.shields.io/badge/licence-GPL--3.0-blue" alt="GPL-3.0">
+</p>
+<p align="center">Android 12 or newer · <b>Ronin riders chat, test builds and help: <a href="https://t.me/RoninDashApp">t.me/RoninDashApp</a></b></p>
 
 > **Unofficial.** This project is not affiliated with, endorsed by, or connected to TVS Motor Company. "TVS" and "Ronin"
 > are their trademarks and are used only to say which motorcycle this works with. No TVS code, logos or assets are included.
@@ -31,6 +36,7 @@ turn the key, and is built to need no attention while you ride.
 - [Handlebar buttons](#handlebar-buttons)
 - [Getting started](#getting-started)
 - [Testing and reporting issues](#testing-and-reporting-issues)
+- [Community (Telegram)](#community-telegram)
 - [Privacy](#privacy)
 - [Roadmap](#roadmap)
 - [Building from source](#building-from-source)
@@ -60,9 +66,9 @@ It avoids those bugs and keeps the app out of your way.
 | | |
 |---|---|
 | **Connection** | Connects by itself when the ignition turns on, like a helmet intercom. Nothing runs while the bike is off (0 MB, no battery use) |
-| **Calls** | Caller name on the cluster straight away (the official app is ~4.5 s late). Answer or reject with the I button. Real missed-call counts, without the "99" bug |
+| **Calls** | Caller name on the cluster straight away (the official app is ~4.5 s late). Answer or reject with the I button, hold I to hang up. Calls you make show the name on the cluster too. Real missed-call counts, without the "99" bug |
 | **Messages** | Unread SMS / chat counts on the cluster, sender name for SMS |
-| **Navigation** | Google Maps turns on the cluster: arrow and distance counting down. Left/right tones in the matching ear of the helmet |
+| **Navigation** | Google Maps turns on the cluster: the right arrow (left, right, slight, sharp, U-turn, roundabout, arrival) and the distance counting down, steady on the cluster without flashing back. Left/right tones in the matching ear of the helmet |
 | **Assistant** | Hold the I button to open the phone's assistant, or the Gemini app (your choice) |
 | **Handlebar buttons** | Starter, Mode and I button presses can skip songs, change volume, open the map, show the dashboard or call the assistant. [Details below](#handlebar-buttons) |
 | **Display brightness** | 20–100 %, set automatically from the phone's light sensor when it's on the mount, or by hand |
@@ -74,14 +80,14 @@ It avoids those bugs and keeps the app out of your way.
 |---|---|
 | **Riding screens** | Three automatic screens (parked, riding, fast ≥ 70 km/h), each in day and night style. The bike picks the screen, never a button. Nothing the cluster already shows is repeated |
 | **Night panel** | A dim, glanceable panel from sunset to sunrise: mileage or speed, next-turn compass, colour of your choice |
-| **Live data** | Speed, RPM, gear, throttle, fuel gauge in bars, engine and intake temperature, battery voltage, warning lamps |
+| **Live data** | Speed, RPM, gear, throttle, fuel gauge in bars, engine and intake temperature, battery voltage, indicators, GTT, warning lamps |
 | **Fuel and range** | A fuel model that learns your bike from its own fuel gauge and your fill-ups. Range uses your mileage over the last ~50 km, not the bike's guess |
 | **Trips** | Automatic trip log with distance, time, fuel used and cost, and a 3D route map. Share card for a trip |
 | **Engine warm-up** | Shows how warm the engine is after a cold start, and a sound when it's ready |
 | **Service reminder** | One notification when the next service is close. The only notification the app ever posts |
 | **Calls while riding fast** | Optionally holds call and message alerts while you're fast, and gives them to you when you slow down |
 | **Safety** | Side-stand-down-while-moving alarm. Crash detection with an SOS countdown that can send your location by SMS or call *(experimental)* |
-| **Sounds** | Short earcons instead of sentences (indicator tick-tock, turn tones, warnings). Optional offline voice ([Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)) for emergencies. Engine-start sound recorded from a real Ronin |
+| **Sounds** | Short earcons instead of sentences (indicator tick-tock, turn tones, warnings), only through your intercom or earphones, never out of the phone speaker. Optional offline voice ([Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)) for emergencies. Engine-start sound recorded from a real Ronin |
 | **Test & log** | Guided bike test, live button lamps, a log of everything the bike sends, and **Issues**: notes you write after a ride, matched to the ride's log. [Details below](#testing-and-reporting-issues) |
 | **Appearance** | Light, dark or system theme, six accent colours |
 
@@ -93,9 +99,8 @@ and rejects.
 
 | Button | Press | Default action | When it works |
 |---|---|---|---|
-| **Starter** | one press | Next song | Engine running for 5 s or more |
-| **Starter** | two presses | Previous song | Engine running for 5 s or more |
-| **Starter** | hold 1½ s | Play / pause | Engine running for 5 s or more |
+| **Starter** | hold about 3 s | Next song | Engine running for 5 s or more |
+| **Starter** | keep holding, about 6 s | Play / pause | Engine running for 5 s or more |
 | **Mode** | double press | Show the map | Engine on. The mode flips and back (Urban → Rain → Urban), so you end up in the same mode |
 | **Mode** | hold | Show the dashboard | Engine on |
 | **I** | hold 2–3 s, then let go | Assistant | No call ringing |
@@ -116,9 +121,9 @@ is connected.
 button once the engine is running. So while riding, the button does nothing on the bike, and the app can use it. The
 app only counts presses 5 seconds after the engine started, so starting the bike is never read as a gesture.
 
-> **Status:** the button gestures are new and not tested on the bike yet. The bike reports its buttons a few times a
-> second, so a very quick tap can be missed; press firmly. Test & log shows a lamp for each button so you can see whether
-> the app reads it.
+> **Why a 3 s hold:** on the 27 Nov 2026 ride the bike only reported the starter after it had been held about 2½–3 s, so a
+> quick press never reaches the app. The Mode gestures are still being confirmed on the bike. Test & log shows a lamp for
+> each button so you can see whether the app reads it.
 
 ## Getting started
 
@@ -146,6 +151,7 @@ The **Test & log** tab has two parts.
 - Live lamps for Starter (with a press count), Mode, I, Clutch and Engine, and the last button action.
 - A step-by-step bike test: connection, I button, cluster text, caller, SMS, navigation arrows, calls and the new handlebar
   button gestures. Your answers are saved in the ride log.
+- **Cluster** tests you run at the bike (caller, arrows, text), every tap logged for diagnosis.
 - Every frame the bike sends, and everything the app sends, is logged to
   `Android/data/dev.ronindash/files/logs/ride_*.csv`.
 
@@ -168,6 +174,17 @@ name, so each note points straight to the lines in the log where it happened.
 
 Bug reports are welcome on [GitHub](https://github.com/mohammed-Araf/TVS-Ronin-App/issues/new/choose) or in the
 [Telegram group](https://t.me/RoninDashApp). Attaching the ride log and your Issues notes helps a lot.
+
+## Community (Telegram)
+
+Join the Telegram group: **[t.me/RoninDashApp](https://t.me/RoninDashApp)**
+
+- Hear about new test builds first, and get help installing or pairing.
+- Ask questions, share rides and screenshots, and vote on what gets built next.
+- Talk to other Ronin owners who are testing the app.
+
+Bugs are easiest to fix as a [GitHub issue](https://github.com/mohammed-Araf/TVS-Ronin-App/issues/new/choose) with the
+ride log attached, but if GitHub isn't your thing, post in the group and we'll take it from there.
 
 ## Privacy
 
@@ -207,6 +224,13 @@ Bug reports are welcome on [GitHub](https://github.com/mohammed-Araf/TVS-Ronin-A
     map, dashboard, assistant)
   - live button lamps in Test & log
   - Issues notes written after a ride, matched to the ride log and readable over USB
+- **Versions 0.6.1–0.6.13** (from real rides):
+  - turn arrows on the cluster: left, right, slight, sharp, U-turn, roundabout and arrival
+  - navigation steady on the cluster, sent at the official app's rhythm with the checksum the cluster expects
+  - helmet sounds only through an intercom or earphones; indicator ticks that start reliably
+  - outgoing calls on the cluster, hold I to hang up
+  - fuel and mileage estimate corrected, GTT counted
+  - a card when Xiaomi/MIUI blocks the notification reader, and cluster tests in Test & log
 - **Official-app bugs found and avoided:**
   - assistant auto-wake
   - call-button matching
@@ -217,8 +241,8 @@ Bug reports are welcome on [GitHub](https://github.com/mohammed-Araf/TVS-Ronin-A
 ### 🚧 In progress
 
 - A full real-world ride with Ronin Dash as the only app.
-- Confirming on the bike: the handlebar button gestures (does the app read the starter while riding? how quick can a tap
-  be?), unread counts (the "99" fix), the overspeed warning and turn distances on the cluster.
+- WhatsApp calls: caller name on the cluster and answer / reject / hang up with the I button.
+- Confirming on the bike: the Mode button gestures, unread counts (the "99" fix) and the overspeed warning.
 
 ### 🔭 Next big things (ideas welcome)
 
@@ -233,7 +257,7 @@ Bug reports are welcome on [GitHub](https://github.com/mohammed-Araf/TVS-Ronin-A
 
 ### 📋 Planned
 
-- [ ] Full turn arrows on the cluster (roundabouts, keep left/right, exits): map the remaining pictogram ids (§7 of the protocol).
+- [ ] The remaining turn pictograms on the cluster (keep left/right, roundabout exit numbers): map the last ids (§7 of the protocol).
 - [ ] Faster recovery when call audio on an intercom drops the bike link.
 - [ ] Tune button-gesture timing from real ride logs.
 - [ ] Signed release builds.
@@ -293,6 +317,9 @@ Bug reports and ideas help just as much: [open an issue](https://github.com/moha
 ## Credits
 
 Voice clips: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0).
+
+Some parts of the app were built with the help of [Claude](https://claude.ai) (Anthropic's AI). The protocol decoding and
+testing happened on a real Ronin, and all the code is here for anyone to check.
 
 ## Licence
 
