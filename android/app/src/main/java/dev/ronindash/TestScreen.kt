@@ -394,6 +394,7 @@ private fun ClusterPane(modifier: Modifier) {
             val marks = when (picked) {
                 "arrows" -> listOf("Looks right", "Wrong arrow", "No arrow")
                 "hold" -> listOf("Gone")
+                "icons" -> listOf("Icons show", "Icons gone")
                 "km" -> listOf("Shows km", "Odd")
                 "official", "every5", "every2", "every1" -> listOf("Flash")
                 else -> listOf("Odd")

@@ -19,6 +19,8 @@ object ClusterTests {
     val now = MutableStateFlow<String?>(null)
     /** Overrides the speed-warning byte of our status frame while a test needs it (null = normal). */
     @Volatile var statusOverspeed: Int? = null
+    /** Overrides missed calls / unread messages in our status frame while a test needs it (null = the real counts). */
+    @Volatile var statusCounts: Pair<Int, Int>? = null
     val running get() = now.value != null
 
     private val h = Handler(Looper.getMainLooper())
@@ -119,6 +121,21 @@ object ClusterTests {
             at(8.0) { step("brightness → $other"); send("brightness $other", Protocol.brightness(other)) }
             at(16.0) { step("brightness → $lv"); send("brightness $lv", Protocol.brightness(lv)) }
         },
+        Test("icons", "Signal, messages, missed calls", "Navigation off. Four 8 s steps; tap Icons show the moment signal, " +
+            "messages or missed calls appear next to the battery. Our status says 3 missed calls and 2 messages throughout.") {
+            var s = 0.0
+            while (s < 34.0) { at(s) { Bike.service?.sendStatusNow() }; s += 2.0 }
+            at(0.0) { step("1 status only"); statusCounts = 3 to 2 }
+            at(8.0) { step("2 blank text ×2"); send("text", Protocol.text("")) }
+            at(8.5) { send("text", Protocol.text("")) }
+            at(16.0) { step("3 greeting, place, blank (official start)"); send("name", Protocol.riderName("RONIN")) }
+            at(17.0) { send("place", Protocol.location("BENGALURU")) }
+            at(20.0) { send("text", Protocol.text("")) }
+            at(20.5) { send("text", Protocol.text("")) }
+            at(24.0) { step("4 brightness change"); val lv = Bike.clusterLevel.value.takeIf { it in 2..10 } ?: 6
+                send("brightness $lv", Protocol.brightness(lv)) }
+            at(32.0) { step("done") }
+        },
         Test("speed", "Speed-warning number", "A direction (official rhythm) for 30 s while our status says 80, then 100, then 0 in " +
             "the speed-warning slot (10 s each). Tap Odd if you see 50, a call count or anything strange.") {
             at(0.0) { step("warning 80"); statusOverspeed = 80 }
@@ -148,6 +165,7 @@ object ClusterTests {
         if (!running) return
         gen++
         statusOverspeed = null
+        statusCounts = null
         log("END ($why)")
         now.value = null
         Bike.service?.sendStatusNow()

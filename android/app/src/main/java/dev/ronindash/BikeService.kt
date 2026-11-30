@@ -321,18 +321,49 @@ class BikeService : Service() {
         everLive = true
         Bike.closeDash.value = false
         sensors.basic(true)
+        // The official app's start (captures ride1/ride3): greeting ×3 (0.4 s apart), status, place name, status, and ~12 s
+        // later two blank text frames. Until 0.6.15 we sent the greeting once and never the blank, and the owner saw no
+        // signal / message / missed-call icons all ride (2026-11-30), only battery: the blank is what hands the cluster's
+        // notification area back to its "customer window" (signal, battery, unread SMS, missed calls).
         if (first) {
             val name = Protocol.clean(prefs.riderName.replace(" ", ""))
-            if (name.isNotEmpty()) send("name", Protocol.riderName(name))
+            if (name.isNotEmpty()) {
+                send("name", Protocol.riderName(name))
+                h.postDelayed({ if (ready) send("name", Protocol.riderName(name)) }, 400)
+                h.postDelayed({ if (ready) send("name", Protocol.riderName(name)) }, 800)
+            }
             battAtStart = batteryPct()
             if (prefs.sndWarn) sounds.play("connected")
             h.postDelayed({ maybeOpenDashboard() }, 1500)
+            h.postDelayed({ sendPlace() }, 1600)
         }
-        sendStatus()
+        h.postDelayed({ sendStatus() }, if (first) 1200 else 0)
+        h.removeCallbacks(customerWindow); h.postDelayed(customerWindow, if (first) 12_000 else 2_000)
         if (callState == TelephonyManager.EXTRA_STATE_RINGING) callerName?.let { send("caller", Protocol.caller(it)) }
         else Calls.voip.value?.takeIf { it.kind == Calls.Kind.RINGING }?.let { send("caller", Protocol.caller(Protocol.clean(it.name))) }
         lastNavSent = 0; lastNavKey = ""
         Bike.nav.value?.let { onNav(it) }
+    }
+
+    /** `5B 5C`: the town we're in, like the official app (skipped when there's no fix or no geocoder). */
+    private fun sendPlace() {
+        val l = loc ?: return
+        Thread {
+            val town = try {
+                @Suppress("DEPRECATION")
+                android.location.Geocoder(this).getFromLocation(l.latitude, l.longitude, 1)?.firstOrNull()
+                    ?.let { it.locality ?: it.subAdminArea }
+            } catch (_: Exception) { null }
+            town?.let { Protocol.clean(it) }?.takeIf { it.isNotEmpty() }?.let { t -> h.post { if (ready) { send("place", Protocol.location(t)); sendStatus() } } }
+        }.start()
+    }
+
+    /** Two blank text frames, 0.5 s apart, unless something is on the display that must stay (a ringing call, SOS). */
+    private val customerWindow = Runnable {
+        if (!ready || ClusterTests.running) return@Runnable
+        if (callState == TelephonyManager.EXTRA_STATE_RINGING || Calls.voip.value != null || Bike.sos.value != null) return@Runnable
+        send("clear", Protocol.text(""))
+        h.postDelayed({ if (ready) send("clear", Protocol.text("")) }, 500)
     }
 
     // ================================================================= writes
@@ -390,7 +421,8 @@ class BikeService : Service() {
         val batt = ((batteryPct() + 12) / 25).coerceIn(0, 4)
         val va = if (System.currentTimeMillis() < vaUntil) 32 else 0
         val os = ClusterTests.statusOverspeed ?: if (prefs.speedAlert && prefs.clusterOverspeed) prefs.speedLimit else 120
-        send("status", Protocol.status(Bike.missedCalls.value, Bike.unreadMessages.value, va, 4, batt, os))
+        val (calls, msgs) = ClusterTests.statusCounts ?: (Bike.missedCalls.value to Bike.unreadMessages.value)
+        send("status", Protocol.status(calls, msgs, va, 4, batt, os))
     }
 
     // ================================================================= bench replay (debug builds, DebugReceiver)
@@ -948,6 +980,10 @@ class BikeService : Service() {
         val now = SystemClock.elapsedRealtime()
         if (s.leftInd) leftSeen = now
         if (s.rightInd) rightSeen = now
+        // Sound like the official app (owner, 2026-12-01): a burst of 3 ticks each time the bike reports the lamp lit, then
+        // quiet until the next lit report. Switch off mid-burst and at most the rest of that burst plays (< 1.1 s); the
+        // 3.5 s hold below only drives the screen arrow and the "indicator left on" nudge now.
+        if ((s.leftInd || s.rightInd) && burstLeft <= 0) burstLeft = 3
         Bike.hazard.value = now - leftSeen < IND_HOLD_MS && now - rightSeen < IND_HOLD_MS && abs(leftSeen - rightSeen) < 1500
         val side = indSide()
         if (side != Bike.indicator.value) { Bike.indicator.value = side; Bike.log("[ind] ${side ?: "off"}") }
@@ -957,6 +993,8 @@ class BikeService : Service() {
     }
 
     private var blinking = false
+    /** Ticks still to play in the current burst. */
+    private var burstLeft = 0
 
     private val IND_HOLD_MS = 3500L
 
@@ -971,10 +1009,13 @@ class BikeService : Service() {
         override fun run() {
             val side = indSide()
             if (side != Bike.indicator.value) { Bike.indicator.value = side; Bike.log("[ind] ${side ?: "off"}") }
-            if (side == null) { sounds.keepAwake(false); blinking = false; return }
+            if (side == null) { sounds.keepAwake(false); blinking = false; burstLeft = 0; return }
             if (ready && prefs.sndInd) sounds.keepAwake(true)
-            if (ready && prefs.sndInd) sounds.play((if (blinkPhase) "ind_tick_" else "ind_tock_") + side)
-            blinkPhase = !blinkPhase
+            if (burstLeft > 0) {
+                burstLeft--
+                if (ready && prefs.sndInd) sounds.play((if (blinkPhase) "ind_tick_" else "ind_tock_") + side)
+                blinkPhase = !blinkPhase
+            }
             h.postDelayed(this, 360)
         }
     }

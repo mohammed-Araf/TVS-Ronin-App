@@ -40,7 +40,8 @@ object NavParser {
         val next = dist.find(main)?.let { toMeters(it) }
         // No distance and no direction words: Maps' in-between update (title empty, just the road). Skip it, or it would
         // reset the countdown to 0 m. The arrow picture alone isn't enough to act on.
-        if (next == null && textDir == Dir.UNKNOWN) return null
+        // Exception: the destination pin (ride 2026-11-30: title empty, text = the place name).
+        if (next == null && textDir == Dir.UNKNOWN && iconDir != Dir.ARRIVE) return null
         val dir = if (textDir == Dir.UNKNOWN && iconDir != null) iconDir else textDir
         val minutes = (hrs.find(sub)?.groupValues?.get(1)?.toIntOrNull() ?: 0) * 60 +
             (mins.find(sub)?.groupValues?.get(1)?.toIntOrNull() ?: 0)

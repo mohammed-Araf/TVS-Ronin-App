@@ -55,6 +55,8 @@ object Protocol {
     fun sms(t: String) = textFrame(0x53, t, 16)
     fun text(t: String) = textFrame(0x4C, t)
     fun riderName(t: String) = textFrame(0x52, t)
+    /** `5B 5C` place name: the official app sends it once after the greeting ("Bengaluru"). */
+    fun location(t: String) = textFrame(0x5C, t)
     /** Nav road line: 16 characters + checksum in byte 18, as the official app sends it (17 ran into the checksum byte). */
     fun navText(t: String) = withChecksum(textFrame(0x4F, t, 16))
 
